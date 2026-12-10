@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1E3F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Transcriptor">
+<title>Transcriptor de audios</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#0B1E3F; --navy2:#13294F; --magenta:#E6007E; --ink:#F4F6FA;
+    --muted:#9AA7BF; --line:rgba(255,255,255,.12); --ok:#2BD47D; --err:#FF5C7A;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; font-family:Montserrat,system-ui,sans-serif;
+    background:var(--navy); color:var(--ink);
+    padding:max(20px, env(safe-area-inset-top)) 16px 40px;
+  }
+  main{max-width:640px; margin:0 auto}
+  h1{font-size:26px; font-weight:800; margin:4px 0 4px; letter-spacing:-.5px}
+  h1 span{color:var(--magenta)}
+  .sub{color:var(--muted); font-size:14px; margin:0 0 22px}
+  .card{background:var(--navy2); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px}
+  label{display:block; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin-bottom:6px}
+  input[type=password], select{
+    width:100%; font:inherit; font-size:16px; color:var(--ink);
+    background:var(--navy); border:1px solid var(--line); border-radius:10px; padding:12px;
+  }
+  .row{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px}
+  .hint{font-size:12px; color:var(--muted); margin-top:6px}
+  .hint a{color:var(--magenta)}
+  .drop{
+    display:block; text-align:center; border:2px dashed var(--line); border-radius:16px;
+    padding:28px 16px; cursor:pointer; transition:.2s;
+  }
+  .drop.over{border-color:var(--magenta); background:rgba(230,0,126,.08)}
+  .drop b{display:block; font-size:17px; margin-bottom:4px}
+  .drop small{color:var(--muted)}
+  #picker{display:none}
+  ul{list-style:none; padding:0; margin:12px 0 0}
+  li{display:flex; align-items:center; gap:10px; font-size:14px; padding:8px 0; border-top:1px solid var(--line)}
+  li .n{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  li .s{color:var(--muted); font-size:12px}
+  .dot{width:9px; height:9px; border-radius:50%; background:var(--muted); flex:none}
+  .dot.run{background:var(--magenta); animation:p 1s infinite}
+  .dot.ok{background:var(--ok)} .dot.err{background:var(--err)}
+  @keyframes p{50%{opacity:.3}}
+  button{
+    font:inherit; font-weight:600; font-size:16px; border:0; border-radius:12px;
+    padding:14px 16px; cursor:pointer; color:#fff; background:var(--magenta); width:100%;
+  }
+  button:disabled{opacity:.4}
+  button.ghost{background:transparent; border:1px solid var(--line)}
+  .btns{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px}
+  .result{border-top:1px solid var(--line); padding-top:12px; margin-top:12px}
+  .result:first-child{border:0; margin:0; padding:0}
+  .result h3{font-size:13px; color:var(--magenta); margin:0 0 6px; word-break:break-all}
+  .result p{margin:0; line-height:1.55; white-space:pre-wrap; user-select:text}
+  .result .copy1{width:auto; padding:6px 12px; font-size:13px; margin-top:8px; background:transparent; border:1px solid var(--line)}
+  .fail{color:var(--err)}
+  .hide{display:none}
+  #toast{
+    position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(80px);
+    background:#fff; color:var(--navy); font-weight:600; padding:10px 18px; border-radius:30px;
+    transition:.25s; pointer-events:none;
+  }
+  #toast.show{transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Transcriptor de <span>audios</span></h1>
+  <p class="sub">Notas de voz de WhatsApp → texto, con Whisper.</p>
+
+  <section class="card">
+    <label for="key">Clave API de OpenAI</label>
+    <input id="key" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false">
+    <div class="hint">Se guarda solo en este dispositivo. <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Conseguir clave</a></div>
+    <div class="row">
+      <div>
+        <label for="lang">Idioma</label>
+        <select id="lang">
+          <option value="es">Español</option>
+          <option value="ca">Valenciano</option>
+          <option value="en">Inglés</option>
+          <option value="fi">Finés</option>
+          <option value="">Automático</option>
+        </select>
+      </div>
+      <div>
+        <label for="model">Modelo</label>
+        <select id="model">
+          <option value="whisper-1">whisper-1</option>
+          <option value="gpt-4o-mini-transcribe">gpt-4o-mini</option>
+          <option value="gpt-4o-transcribe">gpt-4o</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <label class="drop" id="drop" for="picker">
+      <b>Toca para elegir audios</b>
+      <small>o arrástralos aquí · .opus .ogg .m4a .mp3 .wav</small>
+    </label>
+    <input id="picker" type="file" multiple accept="audio/*,.opus,.ogg,.m4a,.mp3,.wav,.webm,.mp4,.aac">
+    <ul id="list"></ul>
+    <button id="go" style="margin-top:12px" disabled>Transcribir</button>
+  </section>
+
+  <section class="card hide" id="out">
+    <div id="results"></div>
+    <div class="btns">
+      <button id="copyAll">Copiar todo</button>
+      <button id="download" class="ghost">Descargar .txt</button>
+    </div>
+    <button id="reset" class="ghost" style="margin-top:10px">Empezar de nuevo</button>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const picker = $('picker'), drop = $('drop'), list = $('list'), go = $('go');
+const out = $('out'), results = $('results');
+let files = [], done = [];
+
+// Guardado local (try/catch por si el navegador lo bloquea)
+const store = {
+  get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+};
+$('key').value = store.get('oa_key');
+$('lang').value = store.get('oa_lang') || 'es';
+$('model').value = store.get('oa_model') || 'whisper-1';
+$('key').addEventListener('input', e => { store.set('oa_key', e.target.value.trim()); render(); });
+$('lang').addEventListener('change', e => store.set('oa_lang', e.target.value));
+$('model').addEventListener('change', e => store.set('oa_model', e.target.value));
+
+function toast(msg){
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1800);
+}
+function esc(s){ return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function add(list_){
+  for (const f of list_){
+    if (f.size > 25 * 1024 * 1024){ toast(f.name + ': supera 25 MB'); continue; }
+    files.push(f);
+  }
+  render();
+}
+function render(){
+  list.innerHTML = files.map((f,i) =>
+    `<li><span class="dot" id="d${i}"></span><span class="n">${esc(f.name)}</span><span class="s" id="s${i}">${(f.size/1024).toFixed(0)} KB</span></li>`
+  ).join('');
+  go.disabled = !files.length || !$('key').value.trim();
+}
+
+picker.addEventListener('change', e => add(e.target.files));
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => add(e.dataTransfer.files));
+
+go.addEventListener('click', async () => {
+  const key = $('key').value.trim();
+  if (!key){ toast('Falta la clave'); return; }
+  go.disabled = true; go.textContent = 'Transcribiendo…';
+  done = []; results.innerHTML = ''; out.classList.remove('hide');
+
+  for (let i = 0; i < files.length; i++){
+    const f = files[i];
+    $('d'+i).className = 'dot run'; $('s'+i).textContent = 'procesando';
+    const card = document.createElement('div');
+    card.className = 'result';
+    card.innerHTML = `<h3>${esc(f.name)}</h3><p>Procesando…</p>`;
+    results.appendChild(card);
+
+    try {
+      const fd = new FormData();
+      fd.append('file', f, f.name);
+      fd.append('model', $('model').value);
+      if ($('lang').value) fd.append('language', $('lang').value);
+
+      const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+        method:'POST', headers:{ 'Authorization':'Bearer ' + key }, body:fd
+      });
+      if (!res.ok){
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error?.message || `Error ${res.status}`);
+      }
+      const data = await res.json();
+      const text = (data.text || '').trim() || '(audio sin voz reconocible)';
+      card.querySelector('p').textContent = text;
+      const b = document.createElement('button');
+      b.className = 'copy1'; b.textContent = 'Copiar';
+      b.onclick = () => copy(text);
+      card.appendChild(b);
+      done.push({ name:f.name, text });
+      $('d'+i).className = 'dot ok'; $('s'+i).textContent = 'listo';
+    } catch(err){
+      card.innerHTML = `<h3>${esc(f.name)}</h3><p class="fail">No se pudo transcribir: ${esc(err.message)}</p>`;
+      $('d'+i).className = 'dot err'; $('s'+i).textContent = 'fallo';
+    }
+  }
+  go.textContent = 'Transcribir de nuevo'; go.disabled = false;
+  out.scrollIntoView({ behavior:'smooth', block:'start' });
+});
+
+function asText(){
+  return done.length === 1 ? done[0].text : done.map(d => `— ${d.name} —\n${d.text}`).join('\n\n');
+}
+async function copy(t){
+  try { await navigator.clipboard.writeText(t); toast('Copiado'); }
+  catch(e){ toast('No se pudo copiar'); }
+}
+$('copyAll').onclick = () => done.length ? copy(asText()) : toast('Todavía no hay texto');
+$('download').onclick = () => {
+  if (!done.length){ toast('Todavía no hay texto'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([asText()], { type:'text/plain;charset=utf-8' }));
+  a.download = 'transcripciones.txt'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('reset').onclick = () => {
+  files = []; done = []; picker.value = ''; results.innerHTML = '';
+  out.classList.add('hide'); go.textContent = 'Transcribir'; render();
+};
+</script>
+</body>
+</html>
