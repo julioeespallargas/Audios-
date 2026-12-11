@@ -1,1 +1,327 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1E3F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Transcriptor">
+<title>Transcriptor de audios</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#0B1E3F; --navy2:#13294F; --magenta:#E6007E; --ink:#F4F6FA;
+    --muted:#9AA7BF; --line:rgba(255,255,255,.12); --ok:#2BD47D; --err:#FF5C7A;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; font-family:Montserrat,system-ui,sans-serif;
+    background:var(--navy); color:var(--ink);
+    padding:max(20px, env(safe-area-inset-top)) 16px 40px;
+  }
+  main{max-width:640px; margin:0 auto}
+  h1{font-size:26px; font-weight:800; margin:4px 0 4px; letter-spacing:-.5px}
+  h1 span{color:var(--magenta)}
+  .sub{color:var(--muted); font-size:14px; margin:0 0 22px}
+  .card{background:var(--navy2); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px}
+  label.t{display:block; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin-bottom:6px}
+  select{
+    width:100%; font:inherit; font-size:16px; color:var(--ink);
+    background:var(--navy); border:1px solid var(--line); border-radius:10px; padding:12px;
+  }
+  .row{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .hint{font-size:12px; color:var(--muted); margin-top:10px; line-height:1.5}
+  .bar{height:6px; background:var(--navy); border-radius:6px; overflow:hidden; margin-top:10px}
+  .bar i{display:block; height:100%; width:0; background:var(--magenta); transition:width .2s}
+  #modelStatus{font-size:13px; margin-top:8px; color:var(--muted)}
+  #modelStatus.ok{color:var(--ok)}
+  .drop{
+    display:block; text-align:center; border:2px dashed var(--line); border-radius:16px;
+    padding:28px 16px; cursor:pointer; transition:.2s;
+  }
+  .drop.over{border-color:var(--magenta); background:rgba(230,0,126,.08)}
+  .drop b{display:block; font-size:17px; margin-bottom:4px}
+  .drop small{color:var(--muted)}
+  #picker{display:none}
+  ul{list-style:none; padding:0; margin:12px 0 0}
+  li{display:flex; align-items:center; gap:10px; font-size:14px; padding:8px 0; border-top:1px solid var(--line)}
+  li .n{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  li .s{color:var(--muted); font-size:12px}
+  .dot{width:9px; height:9px; border-radius:50%; background:var(--muted); flex:none}
+  .dot.run{background:var(--magenta); animation:p 1s infinite}
+  .dot.ok{background:var(--ok)} .dot.err{background:var(--err)}
+  @keyframes p{50%{opacity:.3}}
+  button{
+    font:inherit; font-weight:600; font-size:16px; border:0; border-radius:12px;
+    padding:14px 16px; cursor:pointer; color:#fff; background:var(--magenta); width:100%;
+  }
+  button:disabled{opacity:.4}
+  button.ghost{background:transparent; border:1px solid var(--line)}
+  .btns{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px}
+  .result{border-top:1px solid var(--line); padding-top:12px; margin-top:12px}
+  .result:first-child{border:0; margin:0; padding:0}
+  .result h3{font-size:13px; color:var(--magenta); margin:0 0 6px; word-break:break-all}
+  .result p{margin:0; line-height:1.55; white-space:pre-wrap; user-select:text}
+  .result .copy1{width:auto; padding:6px 12px; font-size:13px; margin-top:8px; background:transparent; border:1px solid var(--line)}
+  .fail{color:var(--err)}
+  .hide{display:none}
+  #toast{
+    position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(80px);
+    background:#fff; color:var(--navy); font-weight:600; padding:10px 18px; border-radius:30px;
+    transition:.25s; pointer-events:none;
+  }
+  #toast.show{transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Transcriptor de <span>audios</span></h1>
+  <p class="sub">Notas de voz → texto. Gratis, sin clave y sin que el audio salga de tu dispositivo.</p>
 
+  <section class="card">
+    <div class="row">
+      <div>
+        <label class="t" for="lang">Idioma</label>
+        <select id="lang">
+          <option value="spanish">Español</option>
+          <option value="catalan">Valenciano</option>
+          <option value="english">Inglés</option>
+          <option value="finnish">Finés</option>
+          <option value="">Automático</option>
+        </select>
+      </div>
+      <div>
+        <label class="t" for="model">Calidad</label>
+        <select id="model">
+          <option value="onnx-community/whisper-base">Rápida</option>
+          <option value="onnx-community/whisper-small">Precisa</option>
+        </select>
+      </div>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
+    <div id="modelStatus">El modelo se descarga la primera vez y luego queda guardado.</div>
+    <div class="hint"><b>Rápida</b>: ~80 MB, va bien en el móvil. <b>Precisa</b>: ~250 MB, mejor en el ordenador.</div>
+  </section>
+
+  <section class="card">
+    <label class="drop" id="drop" for="picker">
+      <b>Toca para elegir audios</b>
+      <small>o arrástralos aquí · .opus .ogg .m4a .mp3 .wav</small>
+    </label>
+    <input id="picker" type="file" multiple accept="audio/*,.opus,.ogg,.m4a,.mp3,.wav,.webm,.mp4,.aac">
+    <ul id="list"></ul>
+    <button id="go" style="margin-top:12px" disabled>Transcribir</button>
+  </section>
+
+  <section class="card hide" id="out">
+    <div id="results"></div>
+    <div class="btns">
+      <button id="copyAll">Copiar todo</button>
+      <button id="download" class="ghost">Descargar .txt</button>
+    </div>
+    <button id="reset" class="ghost" style="margin-top:10px">Empezar de nuevo</button>
+  </section>
+</main>
+<div id="toast"></div>
+
+<!-- El modelo Whisper corre en un worker para que la página no se congele -->
+<script id="workerSrc" type="text/plain">
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
+env.allowLocalModels = false;
+
+let asr = null, loaded = null;
+
+async function load(model){
+  if (asr && loaded === model) return asr;
+  const webgpu = !!(self.navigator && navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null));
+  const opts = {
+    device: webgpu ? 'webgpu' : 'wasm',
+    dtype: webgpu ? { encoder_model:'fp32', decoder_model_merged:'q4' } : 'q8',
+    progress_callback: p => {
+      if (p.status === 'progress' && p.total) postMessage({ type:'progress', file:p.file, loaded:p.loaded, total:p.total });
+    }
+  };
+  try {
+    asr = await pipeline('automatic-speech-recognition', model, opts);
+  } catch (e) {
+    // Si WebGPU falla, reintenta con WASM
+    if (!webgpu) throw e;
+    asr = await pipeline('automatic-speech-recognition', model, { ...opts, device:'wasm', dtype:'q8' });
+  }
+  loaded = model;
+  postMessage({ type:'ready', device: webgpu ? 'GPU' : 'CPU' });
+  return asr;
+}
+
+onmessage = async ({ data }) => {
+  try {
+    if (data.type === 'load') { await load(data.model); return; }
+    if (data.type === 'run') {
+      const t = await load(data.model);
+      const opts = { chunk_length_s:30, stride_length_s:5, task:'transcribe' };
+      if (data.language) opts.language = data.language;
+      const out = await t(data.audio, opts);
+      postMessage({ type:'done', id:data.id, text:(out.text || '').trim() });
+    }
+  } catch (e) {
+    postMessage({ type:'error', id:data.id, message: e.message || String(e) });
+  }
+};
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const picker = $('picker'), drop = $('drop'), list = $('list'), go = $('go');
+const out = $('out'), results = $('results');
+let files = [], done = [], ready = false, busy = false;
+
+const store = {
+  get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+};
+$('lang').value = store.get('w_lang') || 'spanish';
+$('model').value = store.get('w_model') || 'onnx-community/whisper-base';
+
+function toast(msg){
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2000);
+}
+function esc(s){ return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// ---- Worker ----
+const worker = new Worker(URL.createObjectURL(new Blob([$('workerSrc').textContent], { type:'text/javascript' })), { type:'module' });
+const pending = {};
+const progress = {};
+worker.onmessage = ({ data }) => {
+  if (data.type === 'progress'){
+    progress[data.file] = data;
+    let l = 0, t = 0;
+    for (const p of Object.values(progress)){ l += p.loaded; t += p.total; }
+    $('bar').style.width = (t ? (l / t * 100) : 0).toFixed(0) + '%';
+    $('modelStatus').className = '';
+    $('modelStatus').textContent = `Descargando modelo… ${(l/1048576).toFixed(0)} / ${(t/1048576).toFixed(0)} MB`;
+  } else if (data.type === 'ready'){
+    ready = true;
+    $('bar').style.width = '100%';
+    $('modelStatus').className = 'ok';
+    $('modelStatus').textContent = `Modelo listo (${data.device}). Funciona sin conexión a partir de ahora.`;
+    render();
+  } else if (data.type === 'done' || data.type === 'error'){
+    const p = pending[data.id]; delete pending[data.id];
+    if (!p) { // error al cargar el modelo
+      $('modelStatus').className = 'fail';
+      $('modelStatus').textContent = 'No se pudo cargar el modelo: ' + data.message;
+      return;
+    }
+    data.type === 'done' ? p.resolve(data.text) : p.reject(new Error(data.message));
+  }
+};
+function loadModel(){
+  ready = false;
+  for (const k in progress) delete progress[k];
+  $('bar').style.width = '0';
+  $('modelStatus').className = '';
+  $('modelStatus').textContent = 'Preparando modelo…';
+  worker.postMessage({ type:'load', model:$('model').value });
+  render();
+}
+let nextId = 0;
+function transcribe(audio){
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending[id] = { resolve, reject };
+    worker.postMessage({ type:'run', id, audio, model:$('model').value, language:$('lang').value }, [audio.buffer]);
+  });
+}
+
+$('lang').addEventListener('change', e => store.set('w_lang', e.target.value));
+$('model').addEventListener('change', e => { store.set('w_model', e.target.value); loadModel(); });
+loadModel();
+
+// ---- Audio → Float32Array mono 16 kHz ----
+async function decode(file){
+  const buf = await file.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ sampleRate:16000 });
+  try {
+    const audio = await ctx.decodeAudioData(buf);
+    if (audio.numberOfChannels === 1) return new Float32Array(audio.getChannelData(0));
+    const a = audio.getChannelData(0), b = audio.getChannelData(1);
+    const m = new Float32Array(a.length);
+    for (let i = 0; i < a.length; i++) m[i] = (a[i] + b[i]) / 2;
+    return m;
+  } catch (e) {
+    throw new Error('Este navegador no puede leer este formato de audio. Prueba con Chrome o con un archivo .m4a/.mp3.');
+  } finally {
+    ctx.close && ctx.close();
+  }
+}
+
+// ---- UI ----
+function add(list_){ for (const f of list_) files.push(f); render(); }
+function render(){
+  list.innerHTML = files.map((f,i) =>
+    `<li><span class="dot" id="d${i}"></span><span class="n">${esc(f.name)}</span><span class="s" id="s${i}">${(f.size/1024).toFixed(0)} KB</span></li>`
+  ).join('');
+  go.disabled = busy || !files.length || !ready;
+  if (!busy) go.textContent = ready ? (done.length ? 'Transcribir de nuevo' : 'Transcribir') : 'Esperando al modelo…';
+}
+
+picker.addEventListener('change', e => add(e.target.files));
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => add(e.dataTransfer.files));
+
+go.addEventListener('click', async () => {
+  busy = true; go.disabled = true; go.textContent = 'Transcribiendo…';
+  done = []; results.innerHTML = ''; out.classList.remove('hide');
+
+  for (let i = 0; i < files.length; i++){
+    const f = files[i];
+    $('d'+i).className = 'dot run'; $('s'+i).textContent = 'procesando';
+    const card = document.createElement('div');
+    card.className = 'result';
+    card.innerHTML = `<h3>${esc(f.name)}</h3><p>Procesando…</p>`;
+    results.appendChild(card);
+    try {
+      const audio = await decode(f);
+      const text = (await transcribe(audio)) || '(audio sin voz reconocible)';
+      card.querySelector('p').textContent = text;
+      const b = document.createElement('button');
+      b.className = 'copy1'; b.textContent = 'Copiar';
+      b.onclick = () => copy(text);
+      card.appendChild(b);
+      done.push({ name:f.name, text });
+      $('d'+i).className = 'dot ok'; $('s'+i).textContent = 'listo';
+    } catch (err){
+      card.innerHTML = `<h3>${esc(f.name)}</h3><p class="fail">No se pudo transcribir: ${esc(err.message)}</p>`;
+      $('d'+i).className = 'dot err'; $('s'+i).textContent = 'fallo';
+    }
+  }
+  busy = false; render();
+  out.scrollIntoView({ behavior:'smooth', block:'start' });
+});
+
+function asText(){
+  return done.length === 1 ? done[0].text : done.map(d => `— ${d.name} —\n${d.text}`).join('\n\n');
+}
+async function copy(t){
+  try { await navigator.clipboard.writeText(t); toast('Copiado'); }
+  catch(e){ toast('No se pudo copiar'); }
+}
+$('copyAll').onclick = () => done.length ? copy(asText()) : toast('Todavía no hay texto');
+$('download').onclick = () => {
+  if (!done.length){ toast('Todavía no hay texto'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([asText()], { type:'text/plain;charset=utf-8' }));
+  a.download = 'transcripciones.txt'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('reset').onclick = () => {
+  files = []; done = []; picker.value = ''; results.innerHTML = '';
+  out.classList.add('hide'); render();
+};
+</script>
+</body>
+</html>
