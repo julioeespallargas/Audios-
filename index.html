@@ -94,14 +94,15 @@
       <div>
         <label class="t" for="model">Calidad</label>
         <select id="model">
-          <option value="onnx-community/whisper-base">Rápida</option>
-          <option value="onnx-community/whisper-small">Precisa</option>
+          <option value="onnx-community/whisper-tiny">Ligera (iPhone)</option>
+          <option value="onnx-community/whisper-base">Normal</option>
+          <option value="onnx-community/whisper-small">Precisa (ordenador)</option>
         </select>
       </div>
     </div>
     <div class="bar"><i id="bar"></i></div>
-    <div id="modelStatus">El modelo se descarga la primera vez y luego queda guardado.</div>
-    <div class="hint"><b>Rápida</b>: ~80 MB, va bien en el móvil. <b>Precisa</b>: ~250 MB, mejor en el ordenador.</div>
+    <div id="modelStatus">El modelo se descarga al pulsar Transcribir la primera vez (con WiFi) y luego queda guardado.</div>
+    <div class="hint"><b>Ligera</b>: ~40 MB, la más segura en iPhone. <b>Normal</b>: ~80 MB. <b>Precisa</b>: ~250 MB, solo ordenador.</div>
   </section>
 
   <section class="card">
@@ -131,10 +132,12 @@ import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transfo
 env.allowLocalModels = false;
 
 let asr = null, loaded = null;
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (IOS) env.backends.onnx.wasm.numThreads = 1;
 
 async function load(model){
   if (asr && loaded === model) return asr;
-  const webgpu = !!(self.navigator && navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null));
+  const webgpu = !IOS && !!(self.navigator && navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null));
   const opts = {
     device: webgpu ? 'webgpu' : 'wasm',
     dtype: webgpu ? { encoder_model:'fp32', decoder_model_merged:'q4' } : 'q8',
@@ -180,8 +183,16 @@ const store = {
   get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } },
   set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
 };
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 $('lang').value = store.get('w_lang') || 'spanish';
-$('model').value = store.get('w_model') || 'onnx-community/whisper-base';
+$('model').value = store.get('w_model') || (IOS ? 'onnx-community/whisper-tiny' : 'onnx-community/whisper-base');
+// Si la última carga hizo que la página se cerrara, baja a la versión ligera
+const crashed = store.get('w_loading');
+if (crashed){
+  store.set('w_loading','');
+  $('model').value = 'onnx-community/whisper-tiny';
+  store.set('w_model', $('model').value);
+}
 
 function toast(msg){
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
@@ -202,7 +213,8 @@ worker.onmessage = ({ data }) => {
     $('modelStatus').className = '';
     $('modelStatus').textContent = `Descargando modelo… ${(l/1048576).toFixed(0)} / ${(t/1048576).toFixed(0)} MB`;
   } else if (data.type === 'ready'){
-    ready = true;
+    ready = true; loading = false;
+    store.set('w_loading','');
     $('bar').style.width = '100%';
     $('modelStatus').className = 'ok';
     $('modelStatus').textContent = `Modelo listo (${data.device}). Funciona sin conexión a partir de ahora.`;
@@ -212,13 +224,16 @@ worker.onmessage = ({ data }) => {
     if (!p) { // error al cargar el modelo
       $('modelStatus').className = 'fail';
       $('modelStatus').textContent = 'No se pudo cargar el modelo: ' + data.message;
+      loading = false; store.set('w_loading',''); busy = false; render();
       return;
     }
     data.type === 'done' ? p.resolve(data.text) : p.reject(new Error(data.message));
   }
 };
+let loading = false;
 function loadModel(){
-  ready = false;
+  ready = false; loading = true;
+  store.set('w_loading', $('model').value);
   for (const k in progress) delete progress[k];
   $('bar').style.width = '0';
   $('modelStatus').className = '';
@@ -236,8 +251,16 @@ function transcribe(audio){
 }
 
 $('lang').addEventListener('change', e => store.set('w_lang', e.target.value));
-$('model').addEventListener('change', e => { store.set('w_model', e.target.value); loadModel(); });
-loadModel();
+$('model').addEventListener('change', e => { store.set('w_model', e.target.value); ready = false; render(); });
+if (crashed){
+  $('modelStatus').className = 'fail';
+  $('modelStatus').textContent = 'La última vez el móvil se quedó sin memoria. He cambiado a la versión Ligera.';
+}
+function waitReady(){
+  if (ready) return Promise.resolve();
+  if (!loading) loadModel();
+  return new Promise(res => { const t = setInterval(() => { if (ready || !loading){ clearInterval(t); res(); } }, 200); });
+}
 
 // ---- Audio → Float32Array mono 16 kHz ----
 async function decode(file){
@@ -264,8 +287,8 @@ function render(){
   list.innerHTML = files.map((f,i) =>
     `<li><span class="dot" id="d${i}"></span><span class="n">${esc(f.name)}</span><span class="s" id="s${i}">${(f.size/1024).toFixed(0)} KB</span></li>`
   ).join('');
-  go.disabled = busy || !files.length || !ready;
-  if (!busy) go.textContent = ready ? (done.length ? 'Transcribir de nuevo' : 'Transcribir') : 'Esperando al modelo…';
+  go.disabled = busy || !files.length;
+  if (!busy) go.textContent = done.length ? 'Transcribir de nuevo' : 'Transcribir';
 }
 
 picker.addEventListener('change', e => add(e.target.files));
@@ -274,7 +297,10 @@ picker.addEventListener('change', e => add(e.target.files));
 drop.addEventListener('drop', e => add(e.dataTransfer.files));
 
 go.addEventListener('click', async () => {
-  busy = true; go.disabled = true; go.textContent = 'Transcribiendo…';
+  busy = true; go.disabled = true; go.textContent = ready ? 'Transcribiendo…' : 'Descargando modelo…';
+  await waitReady();
+  if (!ready){ busy = false; render(); return; }
+  go.textContent = 'Transcribiendo…';
   done = []; results.innerHTML = ''; out.classList.remove('hide');
 
   for (let i = 0; i < files.length; i++){
